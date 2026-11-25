@@ -1,0 +1,72 @@
+to install:
+  pip install websockets
+
+code:
+  
+import asyncio
+from websockets.asyncio.server import serve
+
+TCP_HOST = "192.168.168.94"
+TCP_PORT = 2000
+
+WS_HOST = "127.0.0.1"
+WS_PORT = 8765
+
+clients = set()
+
+async def websocket_handler(ws):
+    clients.add(ws)
+    print("FRAME browser connected!")
+    await ws.send("BRIDGE_CONNECTED\n")
+
+    try:
+        await ws.wait_closed()
+    finally:
+        clients.discard(ws)
+
+async def tcp_bridge():
+    while True:
+        try:
+            print(f"Connecting to TCPUART at {TCP_HOST}:{TCP_PORT}...")
+
+            reader, writer = await asyncio.open_connection(
+                TCP_HOST, TCP_PORT
+            )
+
+            print("TCPUART connected! Waiting for remote buttons...")
+
+            while True:
+                data = await reader.read(1024)
+
+                if not data:
+                    break
+
+                message = data.decode("utf-8", errors="replace")
+                print(message, end="", flush=True)
+
+                for ws in list(clients):
+                    try:
+                        await ws.send(message)
+                    except Exception:
+                        clients.discard(ws)
+
+            writer.close()
+            await writer.wait_closed()
+
+        except Exception as error:
+            print(f"Connection error: {error}")
+
+        print("Retrying in 3 seconds...")
+        await asyncio.sleep(3)
+
+async def main():
+    async with serve(
+        websocket_handler,
+        WS_HOST,
+        WS_PORT
+    ):
+        print("FRAME bridge running!")
+        print(f"WebSocket: ws://{WS_HOST}:{WS_PORT}")
+        await tcp_bridge()
+
+asyncio.run(main())
